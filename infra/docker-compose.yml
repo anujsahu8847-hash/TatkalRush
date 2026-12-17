@@ -1,0 +1,40 @@
+# Local infrastructure for TatkalRush.
+# Start:  npm run infra:up     Stop: npm run infra:down
+name: tatkalrush
+
+services:
+  mongo:
+    image: mongo:8.0
+    # --replSet makes this a (1-node) replica set. Needed for transactions.
+    command: ["--replSet", "rs0", "--bind_ip_all", "--port", "27017"]
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    # The healthcheck also initialises the replica set the first time it runs.
+    healthcheck:
+      test: >
+        mongosh --quiet --eval
+        "try { rs.status().ok } catch (e) { rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] }).ok }"
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    # appendonly = Redis also writes to disk, so data survives a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  mongo-data:
+  redis-data:
