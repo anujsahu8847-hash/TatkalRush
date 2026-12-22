@@ -55,3 +55,37 @@ Short notes on *why* we chose something. Add one entry per important decision.
 - **Availability rule is a pure function** (`availability.ts`): AVAILABLE → RAC → WL → REGRET.
 - **`isTatkalOpen` uses server time**, never the client's clock (clients can fake their clock).
 - **Malformed journey id → 404**, not a 500 from Mongoose's CastError.
+
+## Week 1 – Booking, lock expiry, race test, basic UI
+- **Booking = one MongoDB transaction**: lock berths + insert booking + insert `BOOKING_CREATED` event.
+  Any failure (e.g. 3 passengers but 2 berths) rolls back everything. `withTransaction` also retries
+  write conflicts, so the callback must be safe to run twice.
+- **`lockBerths` / `releaseBerths` live in `berthLock.ts`** (written by Claude on the owner's explicit
+  request, overriding brief rule 5 for these two functions only). `berthLock.db.test.ts` is their spec,
+  against a real MongoDB (`npm run test:db -w apps/api`).
+- **Lock = `findOneAndUpdate` with `status: 'AVAILABLE'` in the filter** (atomic compare-and-set), one passenger
+  at a time inside the transaction; preferred berth type first, then any. Known hot spot: every request
+  targets the same "first" free berth, so losers hit write conflicts and retry. Week 3's Redis `SPOP`
+  pool spreads requests over different berths.
+- **`releaseBerths` only frees berths still `LOCKED` by the same user**, so it can never free a berth
+  someone else has locked since.
+- **`test:db` runs Jest with `--experimental-vm-modules`**: MongoDB driver 7 uses dynamic `import()`; inside
+  Jest without the flag it silently sends an empty handshake and the server rejects the connection.
+- **Measured (local, Docker):** 1,000 parallel requests for the last berth → 1 × 201, 999 × 409, 1 booking,
+  1 locked berth, 541 ms. Unpaid booking expired 20 s later (with `LOCK_TTL_SEC=20`) and the berth returned to AVAILABLE.
+- **Idempotency-Key header is required** on `POST /bookings`. Retry with the same key returns the first
+  booking (200). Two copies racing: the unique index rejects the second, which then returns the winner's booking.
+  Same key from a different user: 409.
+- **One unpaid booking per user** = partial unique index `{ userId }` where `status: PENDING_PAYMENT`.
+  The code check before it only gives a friendlier error; the index is the real guard against parallel requests.
+- **Week 1: no berths → 409 NO_BERTHS.** RAC/WL allocation is Week 2.
+- **Lock expiry = BullMQ delayed job (exact) + sweeper every 30 s (safety net)**, in a separate worker process
+  (`npm run worker`). `expireBooking` only acts while `status: PENDING_PAYMENT` and `expiresAt <= now`,
+  so running it twice (job + sweeper) is harmless. Scheduling failure doesn't fail the booking: the sweeper finds it in MongoDB.
+- **Job scheduler via `upsertJobScheduler`**: restarting or running several workers still gives one sweep per 30 s.
+- **PNR is random 10 digits** (not sequential) so PNRs can't be guessed; unique index catches clashes.
+- **Same 404 for "no such PNR" and "not your PNR"**: doesn't reveal which PNRs exist.
+- **Race test (`npm run race-test`)** signs JWTs directly (skips OTP) for 1,000 test users; checks both HTTP
+  results and the database (exactly 1 booking, 1 locked berth).
+- **Web UI: React + Vite + Tailwind**, no router yet. Vite proxies `/api` to the API, so no CORS setup is needed.
+  The UI makes one Idempotency-Key per booking form, so a double-click can't create two bookings.

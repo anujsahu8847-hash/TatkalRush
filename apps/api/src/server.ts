@@ -3,6 +3,7 @@ import { config } from './lib/config';
 import { logger } from './lib/logger';
 import { connectMongo, disconnectMongo } from './lib/mongo';
 import { connectRedis, disconnectRedis } from './lib/redis';
+import { closeQueues } from './lib/queues';
 
 async function main() {
   await connectMongo();
@@ -16,7 +17,7 @@ async function main() {
   const shutdown = async (signal: string) => {
     logger.info(`${signal} received, shutting down`);
     server.close();
-    await Promise.allSettled([disconnectMongo(), disconnectRedis()]);
+    await Promise.allSettled([disconnectMongo(), disconnectRedis(), closeQueues()]);
     process.exit(0);
   };
   process.on('SIGINT', () => void shutdown('SIGINT'));

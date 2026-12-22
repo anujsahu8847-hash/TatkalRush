@@ -14,4 +14,5 @@ export const config = {
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
   jwtSecret,
   jwtExpiresInSec: Number(process.env.JWT_EXPIRES_IN_SEC ?? 60 * 60), // 1 hour
+  lockTtlSec: Number(process.env.LOCK_TTL_SEC ?? 5 * 60), // pay within 5 minutes or the berths are freed
 };

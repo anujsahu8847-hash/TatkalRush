@@ -43,6 +43,10 @@ const bookingSchema = new Schema(
 
 // "My bookings" page.
 bookingSchema.index({ userId: 1, createdAt: -1 });
+// Anti-bot rule "one active booking per user", enforced by the DATABASE: a partial unique index
+// only covers documents matching the filter, so a user can have many old bookings but only ONE unpaid.
+// A check in code alone ("does an unpaid booking exist?") has a race: two parallel requests both see "no".
+bookingSchema.index({ userId: 1 }, { unique: true, partialFilterExpression: { status: 'PENDING_PAYMENT' } });
 // Sweeper job: "find PENDING_PAYMENT bookings whose expiresAt has passed".
 bookingSchema.index({ status: 1, expiresAt: 1 });
 
