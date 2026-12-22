@@ -33,3 +33,17 @@ Short notes on *why* we chose something. Add one entry per important decision.
 - **Whole coaches are treated as Tatkal quota** to keep the simulation simple (real trains split quotas).
 - **`insertMany` for berths**: ~300 berths per journey in one database round-trip instead of 300.
 - **Seed users are 30 days old** (`insertMany(..., { timestamps: false })`) so they pass the account-age rule later.
+
+## Week 1 – Mock OTP login (auth module)
+- **Extra Redis keys** (not in brief section 8): `otp:{phone}` (OTP hash, TTL 5 min), `otp:tries:{phone}`
+  (wrong guesses, max 5), `otp:cooldown:{phone}` (SET NX, 30 s between OTP requests).
+- **OTP stored as a SHA-256 hash**, compared with `timingSafeEqual`: a Redis leak doesn't reveal codes,
+  and response time doesn't leak how close a guess was.
+- **One-time OTP via `DEL` return value**: only the request whose `DEL` returns 1 logs in, so two parallel
+  verifies with the same code can't both succeed.
+- **Mock SMS**: OTP is logged and returned as `devOtp` outside production. No real SMS provider.
+- **First successful login creates the user** (upsert on the unique `phone` index), `isVerified: true`.
+- **Stateless JWT** (`sub` = userId, 1 h): any of the 3 API instances can check it without a DB or Redis lookup.
+  Trade-off: a token can't be revoked before it expires (acceptable for a 1 h token in a demo).
+- **`HttpError` + one error-handler middleware**: services throw `HttpError(status, code, msg)`; every
+  error reaches the client as `{ error: { code, message } }`.
