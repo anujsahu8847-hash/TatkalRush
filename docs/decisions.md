@@ -47,3 +47,11 @@ Short notes on *why* we chose something. Add one entry per important decision.
   Trade-off: a token can't be revoked before it expires (acceptable for a 1 h token in a demo).
 - **`HttpError` + one error-handler middleware**: services throw `HttpError(status, code, msg)`; every
   error reaches the client as `{ error: { code, message } }`.
+
+## Week 1 – Search (trains module)
+- **`GET /trains/search?from&to&date`** and **`GET /trains/journeys/:id`** are public (no login), like the real site.
+- **Availability counted with one aggregation** (`$match` AVAILABLE + `$group` by journey+class) for all
+  journeys at once, avoiding the N+1 query problem. Week 3 swaps this for the Redis `avail:` counter.
+- **Availability rule is a pure function** (`availability.ts`): AVAILABLE → RAC → WL → REGRET.
+- **`isTatkalOpen` uses server time**, never the client's clock (clients can fake their clock).
+- **Malformed journey id → 404**, not a 500 from Mongoose's CastError.
